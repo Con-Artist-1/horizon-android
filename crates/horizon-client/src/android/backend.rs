@@ -15,3 +15,8 @@ pub fn set_data_dir(dir: PathBuf) {
 pub fn data_dir() -> PathBuf {
     DATA.get().cloned().unwrap_or_default()
 }
+
+/// The desktop launcher checks whether an update replaced its executable while running.
+pub fn replaced_while_running() -> bool {
+    false
+}

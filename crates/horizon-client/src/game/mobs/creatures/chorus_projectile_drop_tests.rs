@@ -125,6 +125,27 @@ fn a_registered_snowball_collision_keeps_the_actual_projectile_for_chorus_loot()
         dropped(game, "minecraft:chorus_flower");
     });
 }
+/// `SpeleothemBlock.onProjectileHit` is the icicle's too (26.4.1): a thrown trident faster than
+/// 0.6 breaks it, an arrow doesn't.
+#[test]
+#[ignore = "daily"]
+fn a_thrown_trident_breaks_an_icicle_and_an_arrow_does_not() {
+    with_game(|game| {
+        source(game, 4, 4, "icicle");
+        let mut hit = |kind| {
+            let mut p = Projectile::new(kind, Vec3::new(4.5, 200.5, 4.5), None);
+            p.arrow.as_mut().unwrap().hit_speed = 1.0;
+            game.projectile_breaks_block(&p, [4, 200, 4]);
+            game.run_command("execute if block 4 200 4 icicle")
+        };
+        assert!(hit(ProjectileKind::Arrow {
+            base_damage: 2.0,
+            critical: false,
+            effect: None
+        }));
+        assert!(!hit(ProjectileKind::Trident { critical: false }));
+    });
+}
 #[test]
 #[ignore = "daily"]
 fn denied_hits_other_blocks_and_direct_destroy_keep_their_drop_contracts() {
@@ -183,8 +204,7 @@ fn default_drop_rng_continues_identically_with_table_sequence_or_level_fallback(
             let root =
                 std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
             let mut table: serde_json::Value = serde_json::from_slice(
-                &std::fs::read(root.join("data/minecraft/loot_table/blocks/gravel.json"))
-                    .unwrap(),
+                &std::fs::read(root.join("data/minecraft/loot_table/blocks/gravel.json")).unwrap(),
             )
             .unwrap();
             if !named {
@@ -205,6 +225,7 @@ fn default_drop_rng_continues_identically_with_table_sequence_or_level_fallback(
                     &horizon_world::loot::PackOverlay {
                         files: &files,
                         conditions: &horizon_world::conditions::LoadConditions::default(),
+                        hidden: &[],
                     },
                     game.res.item_defaults(),
                 )

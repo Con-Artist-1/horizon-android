@@ -6,14 +6,14 @@ and Android 10 or newer.
 
 ## What the app does
 
-1. **Launcher.** The Play page says who plays, whether Minecraft 26.3 is on
+1. **Launcher.** The Play page says who plays, whether Minecraft 26.4.1 is on
    the phone and whether the resources are prepared, as the desktop
    launcher's does. Settings has the Microsoft account, the Azure client ID,
    the touch controls and preparing again.
 2. **Your own Minecraft.** Signing in with the Microsoft account that owns
-   Minecraft: Java Edition lets the app download 26.3 from Mojang, with the
+   Minecraft: Java Edition lets the app download 26.4.1 from Mojang, with the
    desktop launcher's own code (`launcher/src/mojang.rs`). Without signing
-   in, copy a Minecraft folder that has 26.3 (`versions/26.3`, `libraries`,
+   in, copy a Minecraft folder that has 26.4.1 (`versions/26.4.1`, `libraries`,
    `assets`) to `Android/data/com.lukagejak.horizon/files/minecraft` over
    USB.
 3. **Preparing.** `horizon-prepare` runs in the app. Its exporters call

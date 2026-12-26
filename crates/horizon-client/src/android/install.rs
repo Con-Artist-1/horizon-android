@@ -237,7 +237,7 @@ pub fn minecraft(paths: &Paths) -> Option<PathBuf> {
 fn download(paths: &Paths, pins: &sources::Pins, log: &dyn Fn(String)) -> Result<PathBuf, String> {
     let v = &pins.version;
     let mut accounts = account::Accounts::load();
-    let pass = account::launch(
+    let pass = account::launch_fresh(
         &account::Endpoints::live(),
         account::client_id().as_deref(),
         account::store(),

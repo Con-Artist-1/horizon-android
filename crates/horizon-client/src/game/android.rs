@@ -93,7 +93,7 @@ pub(crate) fn draw_touch(batch: &mut HudBatch, atlas: &horizon_client::hud::HudA
 /// The game of the player at this device, once it has loaded.
 fn ready<'a>(app: &'a mut App) -> Option<&'a mut Game<'static>> {
     match app {
-        App::Ready(split) => Some(&mut split.host),
+        App::Ready(split) => Some(split.game()),
         App::Loading(_) => None,
     }
 }
@@ -218,7 +218,10 @@ impl AndroidGame {
         let vanilla_root = options.resources.clone();
         let home = std::env::current_dir()?;
         let settings = Settings::load(&home.join("options.txt"));
-        Behaviours::set_cache_dir(home.join(".horizon-cache"));
+        let cache_dir = home.join(".horizon-cache");
+        horizon_client::lan::recipe_snapshot::set_cache_dir(cache_dir.clone());
+        horizon_client::hud::decode_cache::set_cache_dir(&cache_dir);
+        Behaviours::set_cache_dir(cache_dir);
         let enabled = flag(&home, "touchControls", true);
         let dp = jni::platform("density", "")
             .and_then(|d| d.parse().ok())
@@ -335,8 +338,8 @@ impl AndroidGame {
     pub(crate) fn error(&mut self) -> Option<Box<dyn std::error::Error>> {
         match &mut self.app {
             App::Ready(split) => {
-                let _ = write_report(&split.host);
-                split.host.error.take()
+                let _ = write_report(split.game());
+                split.game().error.take().map(|e| e.boxed())
             }
             App::Loading(loading) => loading.error.take(),
         }
@@ -344,14 +347,14 @@ impl AndroidGame {
 
     fn window(&self) -> Option<&Arc<Window>> {
         match &self.app {
-            App::Ready(split) => split.host.window.as_ref(),
+            App::Ready(split) => split.game_ref().window.as_ref(),
             App::Loading(loading) => loading.window.as_ref(),
         }
     }
 
     fn renderer(&mut self) -> Option<&mut Renderer> {
         match &mut self.app {
-            App::Ready(split) => split.host.renderer.as_mut(),
+            App::Ready(split) => split.game().renderer.as_mut(),
             App::Loading(loading) => loading.renderer.as_mut(),
         }
     }
@@ -359,7 +362,7 @@ impl AndroidGame {
     fn screen(&self) -> ControlScreen {
         let size = match &self.app {
             App::Ready(split) => split
-                .host
+                .game_ref()
                 .renderer
                 .as_ref()
                 .map(|r| [r.config.width, r.config.height]),
@@ -381,7 +384,7 @@ impl AndroidGame {
     /// The world has the pointer, with nothing over it.
     fn in_game(&mut self) -> bool {
         match &mut self.app {
-            App::Ready(split) => split.host.touch_playing(),
+            App::Ready(split) => split.game().touch_playing(),
             App::Loading(_) => false,
         }
     }
@@ -1286,7 +1289,7 @@ impl AndroidGame {
     fn hotbar_slot(&self, at: (f32, f32)) -> Option<usize> {
         let screen = self.screen();
         let options = match &self.app {
-            App::Ready(split) => split.host.settings.gui_scale_inputs(),
+            App::Ready(split) => split.game_ref().settings.gui_scale_inputs(),
             App::Loading(loading) => loading.settings.gui_scale_inputs(),
         };
         let scale = Game::gui_metrics([screen.width as u32, screen.height as u32], options).scale;

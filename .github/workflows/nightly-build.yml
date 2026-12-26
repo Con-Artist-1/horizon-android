@@ -4,7 +4,7 @@ run-name: nightly build${{ (github.event_name == 'workflow_dispatch' && (inputs.
 # train decides (release.yml, with the commit as `base`), once a night, and when a trusted
 # reviewer asks (`/nightly 2640 2642`, nightly-command.yml), it builds main plus the pull requests the reviewers
 # picked, merged in order (tools/ci/nightly_set.py), or main alone with none picked. Main is its newest commit where
-# checks and parity-main passed (or the `base` input), as for a release, and no Nightly is published while a
+# checks and the vanilla harnesses passed (or the `base` input), as for a release, and no Nightly is published while a
 # release-blocker is open. It publishes the result as the `nightly` pre-release, which every launcher and
 # `horizon-server update` install. The previous nightly stays a week as nightly-<date>.
 #
@@ -15,12 +15,12 @@ run-name: nightly build${{ (github.event_name == 'workflow_dispatch' && (inputs.
 #   pushes the merge as nightly/build-<date>-<n> and saves the set on the nightly-state branch.
 # - This file, game-build.yml and every script below run from main's copy: a schedule runs the default branch, and
 #   `uses: ./…` takes the caller's commit. A picked pull request's own .github/ is never read.
-# - `build` (game-build.yml, `trusted: false`): its macOS jobs run on the Nightly's runner, never the release runner;
-#   its Rust cache has its own key and is never saved; and its Mac jobs don't read machine-shared caches (no sccache,
-#   a fresh cargo home per run).
-# - `build` (game-build.yml) checks out and compiles the merge with no secrets: its token reads contents only and
-#   isn't kept in the checkout; the macOS programs are signed ad hoc (Developer ID needs the runner's keychain,
-#   which stays locked for nightlies).
+# - `build` (game-build.yml, `trusted: false`): every job runs on GitHub's own runners, macOS included; its Rust
+#   cache has its own key and is never saved.
+# - `build` (game-build.yml) checks out and compiles the merge with no signing key: its token reads contents only and
+#   isn't kept in the checkout; the macOS programs are signed ad hoc (no Developer ID for nightlies). Its two data
+#   jobs (the exporters and the smoke test) get the vanilla data's two secrets, by hosted parity's rules
+#   (docs/ci-runners.md#hosted-parity), and only for main's commit or an off-main dry run's.
 # - `sign` is the only job with RELEASE_SIGNING_KEY. It checks out nothing but main's tools/ci/sign_release.sh, which
 #   runs the runner's sha256sum and OpenSSL over the archives: it hashes them, never runs them. The signed message
 #   names the channel ("horizon release nightly"), so a nightly's signature can't pass for a release's.
@@ -59,7 +59,7 @@ on:
         type: string
         default: ''
       base:
-        description: The commit of main to build on (default main's newest with green checks and parity-main)
+        description: The commit of main to build on (default main's newest with green checks and vanilla harnesses)
         type: string
         default: ''
       off_main:
@@ -87,7 +87,7 @@ jobs:
       contents: write       # nightly/build-<date>-<n> and the nightly-state branch (main is protected)
       issues: write         # says in the thread when the picked pull requests conflict
       pull-requests: write
-      actions: read         # main's newest green checks and parity-main runs (the base)
+      actions: read         # main's newest green checks and hosted parity runs (the base)
     outputs:
       build: ${{ steps.pick.outputs.build }}
       sha: ${{ steps.pick.outputs.sha }}
@@ -155,7 +155,11 @@ jobs:
       version: ${{ needs.pick.outputs.version }}
       nightly: ${{ needs.pick.outputs.nightly }}
       developer_id: false
-      trusted: false  # it can hold unreviewed pull requests: their own cache key, never saved, not the release runner
+      trusted: false  # it can hold unreviewed pull requests: their own cache key, never saved
+    # Only the vanilla data's two secrets, which game-build.yml's `exporters` and `smoke` need; no signing key.
+    secrets:
+      VANILLA_DATA_DEPLOY_KEY: ${{ secrets.VANILLA_DATA_DEPLOY_KEY }}
+      VANILLA_DATA_PASSPHRASE_26_4_1: ${{ secrets.VANILLA_DATA_PASSPHRASE_26_4_1 }}
 
   sdk:
     needs: pick

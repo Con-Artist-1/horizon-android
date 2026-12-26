@@ -41,11 +41,19 @@ type Result<T> = core::result::Result<T, Error>;
 // The limit covers active recursive parse and lowering steps, not the number of
 // tokens, statements, or arguments in a shader. Leave room on ordinary Rust
 // loader/test thread stacks for the large debug-build lowering frames and the
-// uncounted calls between guarded steps.
-const NESTING_LIMIT: u8 = 32;
+// uncounted calls between guarded steps. A step takes up to about 45 KiB of stack
+// in a debug build and 2.5 KiB in an optimized one; a caller with a stack sized
+// for more passes its own limit to `parse_with_nesting_limit`.
+const NESTING_LIMIT: u16 = 32;
+
+// Every function starts with an expression for each global variable before it, so
+// a shader of many of both takes their product in time and memory. This is the
+// most of these a shader may take; one of 500 functions and 500 globals takes an
+// eighth of it.
+const FUNCTION_GLOBALS_LIMIT: u32 = 1 << 21;
 
 #[derive(Clone, Copy, Debug, Default)]
-struct Nesting(u8);
+struct Nesting(u16);
 
 impl Nesting {
     fn descend(self, meta: Span) -> Result<Self> {
@@ -199,6 +207,8 @@ pub struct Frontend {
 
     errors: Vec<Error>,
     nesting: Nesting,
+    /// How many of `FUNCTION_GLOBALS_LIMIT` are taken.
+    function_globals: core::cell::Cell<u32>,
 
     /// Globals and struct fields accessed by atomic functions, whose types become atomic.
     atomic_upgrades: crate::front::atomic_upgrade::Upgrades,
@@ -213,6 +223,7 @@ impl Frontend {
         self.global_variables.clear();
         self.entry_args.clear();
         self.layouter.clear();
+        self.function_globals.set(0);
         self.atomic_upgrades = Default::default();
     }
 
@@ -228,11 +239,15 @@ impl Frontend {
         self.parse_with_nesting_limit(options, source, NESTING_LIMIT)
     }
 
-    fn parse_with_nesting_limit(
+    /// [`parse`](Self::parse) with `nesting_limit` active recursive parse and
+    /// lowering steps in place of the default 32, for a caller whose stack holds
+    /// that many: past it, the shader is refused with
+    /// [`ErrorKind::NestingLimitExceeded`] rather than overflowing the stack.
+    pub fn parse_with_nesting_limit(
         &mut self,
         options: &Options,
         source: &str,
-        nesting_limit: u8,
+        nesting_limit: u16,
     ) -> core::result::Result<Module, ParseErrors> {
         self.reset(options.stage);
         self.nesting = Nesting(nesting_limit);

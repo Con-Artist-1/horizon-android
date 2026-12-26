@@ -45,8 +45,9 @@ strip=${HOST_STRIP:-$(command -v llvm-strip || true)}
 [ -n "$strip" ] || strip="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
 
 echo "== The game ($HORIZON_ANDROID_BUILD)"
-cargo build --manifest-path "$repo/Cargo.toml" -p horizon-client --example horizon \
-    --target aarch64-linux-android --profile "$profile" -j "$jobs" \
+RUSTC_BOOTSTRAP=1 cargo build -Z build-std=std -Z json-target-spec \
+    --manifest-path "$repo/Cargo.toml" -p horizon-client --example horizon \
+    --target "$here/aarch64-linux-android.json" --profile "$profile" -j "$jobs" \
     --no-default-features --features audio,android
 "$strip" --strip-debug -o "$libs/libhorizon.so" \
     "$repo/target/aarch64-linux-android/$profile/examples/libhorizon.so"

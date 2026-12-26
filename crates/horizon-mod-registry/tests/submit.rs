@@ -1488,6 +1488,68 @@ async fn native_cache_and_status_do_not_dispatch() {
     assert!(s.native_dispatches.is_empty());
 }
 
+/// One address keeps at most 4 builds running, and asking again for one that is queued costs
+/// nothing: past the 12 requests an hour that would use up, it is still answered.
+#[tokio::test]
+async fn running_builds_are_capped_and_repeats_are_free() {
+    use horizon_release_sign::native_build::{self, Mod, Request as BuildRequest};
+
+    let (mut client, mock) = setup().await;
+    let base = |i: usize| format!("c{i:039x}");
+    {
+        let mut m = mock.lock().unwrap();
+        m.main.insert(
+            "mods/native_example.toml".into(),
+            format!(
+                "id = \"native_example\"\nkind = \"native-mod\"\nowners = [\"alice\"]\n\n[[versions]]\n\
+                 version = \"1.0.0\"\npublished = \"2026-01-01\"\ngame = \"26.3\"\n\
+                 file = \"native_example.hmod\"\nsha256 = \"{BUILD_SHA}\"\n"
+            ),
+        );
+        for i in 0..5 {
+            m.native_comparisons.insert(
+                base(i),
+                (
+                    StatusCode::OK,
+                    json!({"status": "behind", "merge_base_commit": {"sha": base(i)}}),
+                ),
+            );
+        }
+    }
+    for i in 0..4 {
+        let (status, body) = client.request_native_build(&base(i)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (status, body) = client.request_native_build(&base(4)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    for _ in 0..15 {
+        let (status, body) = client.request_native_build(&base(0)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"], "queued");
+    }
+    // A finished build gives its place back.
+    let key = BuildRequest::new(
+        BUILD_TARGET,
+        &base(0),
+        vec![Mod {
+            id: "native_example".into(),
+            version: "1.0.0".into(),
+            sha256: BUILD_SHA.into(),
+        }],
+    )
+    .unwrap()
+    .key();
+    mock.lock().unwrap().native_release = Some((
+        native_build::release_tag(&base(0)),
+        native_build::archive(&key, BUILD_TARGET),
+    ));
+    let (status, body) = client.request_native_build(&base(0)).await;
+    assert_eq!(body["status"], "ready", "{status} {body}");
+    let (status, body) = client.request_native_build(&base(4)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(mock.lock().unwrap().native_dispatches.len(), 5);
+}
+
 /// The limits count the TCP peer unless the service is told a proxy fronts it: a client reaching
 /// it directly cannot dodge its per-address cap by sending its own `CF-Connecting-IP`.
 #[tokio::test(flavor = "multi_thread")]
@@ -1526,6 +1588,35 @@ async fn a_forged_client_address_does_not_dodge_the_poll_limit() {
     .unwrap();
     assert!(statuses[..120].iter().all(|s| *s == 400), "{statuses:?}");
     assert!(statuses[120..].iter().all(|s| *s == 429), "{statuses:?}");
+}
+
+/// Whoever holds one IPv6 address usually holds its whole /64: the polls sent from all over one /64
+/// share one address's cap, so they can't use up the hour's polls everyone shares.
+#[tokio::test]
+async fn one_ipv6_network_cannot_use_up_everyones_polls() {
+    let (client, _) = setup().await;
+    let poll = |ip: String| {
+        let app = client.app.clone();
+        async move {
+            let mut request = Request::get("/api/native-builds?base=x&target=t&key=k")
+                .body(Body::empty())
+                .unwrap();
+            let peer = std::net::SocketAddr::new(ip.parse().unwrap(), 5000);
+            request
+                .extensions_mut()
+                .insert(axum::extract::ConnectInfo(peer));
+            app.oneshot(request).await.unwrap().status()
+        }
+    };
+    // A malformed base answers 400 once the limit let the request in.
+    let mut let_in = 0;
+    for n in 0..1300 {
+        if poll(format!("2001:db8:0:1::{n:x}")).await == StatusCode::BAD_REQUEST {
+            let_in += 1;
+        }
+    }
+    let someone_else = poll("198.51.100.7".into()).await;
+    assert_eq!((let_in, someone_else), (120, StatusCode::BAD_REQUEST));
 }
 
 #[tokio::test(flavor = "multi_thread")]

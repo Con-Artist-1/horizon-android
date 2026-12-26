@@ -31,6 +31,26 @@ if let Err(why) = event.batch.draw_scene([12.0, 20.0, 140.0, 110.0], &scene, vie
 }
 ```
 
+## Lit blocks
+
+A scene's blocks are drawn full bright unless a block carries light levels.
+`SceneBlock::with_light(sky, block)` draws the block's model and its block entity with their
+colours times this frame's lightmap at those levels, the same texel the world's terrain takes:
+night darkens a sky-lit block, a torch's flicker and night vision show. A scene that shows a
+piece of the client's world reads each block's levels from the world (`level_brightness` with
+`LightLayer::Sky` and `LightLayer::Block`, which a client answers for the level it shows) and
+passes them on:
+
+```rust
+let blocks = picked
+    .iter()
+    .map(|&(pos, state, sky, block)| SceneBlock::new(pos, state, None).with_light(sky, block))
+    .collect();
+```
+
+There is no smooth lighting between scene blocks: a block is lit as one. Before the window has
+drawn its first frame there is no lightmap, and lit blocks are drawn full bright.
+
 ## Moving a section
 
 Keep the blocks in their original cells. To lift or rotate a part of the structure, group those
@@ -67,9 +87,17 @@ The entity is made for drawing only. It never joins a level and never ticks, and
 part's `register_goals` runs for it. Its age is the clock's tick, so the model's idle
 animations follow the scene's clock. A scene takes at most 16 entities.
 
-## Mod block entities
+## Block entities
 
-A native mod can implement `BlockEntityPart::block_entity_scene_tick` on a Part attached
+A `SceneBlockEntity` whose identifier is in the `minecraft` namespace uses the client's
+built-in block entity renderer. Its saved NBT and item slots provide the sign, banner, skull,
+container, lectern and other renderer data, so a block entity's special geometry appears
+alongside its block model. End portal and gateway surfaces and beams are not drawn in a
+scene. Scene-local light from `SceneBlock::with_light` applies to both. Vanilla animation starts at its default state in a static scene; a scene clock advances the
+mod block entity copies as documented below.
+
+A non-vanilla identifier uses the native mod block entity callback path. A native mod can
+implement `BlockEntityPart::block_entity_scene_tick` on a Part attached
 to its block entity **type** with `Registrar::block_entity_part`. This opts that type into
 scene ticks, including when another mod displays it. The hook gets no host: it can change
 the scene copy's NBT, item slots and menu data, but is never given a level or a live
@@ -229,5 +257,5 @@ returns a `SceneError`:
 ## Not yet
 
 - Additive (glowing) particle quads and pack (Polytone) particles are not drawn in scenes.
-- A scene's blocks have no light, so a block whose animate tick reads light behaves as
-  it would in the dark.
+- `with_light` only colours the drawing: a block whose animate tick reads light still
+  behaves as it would in the dark.

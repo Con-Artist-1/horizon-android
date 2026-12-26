@@ -2,10 +2,12 @@
 
 use crate::{BlockState, Identifier, item::containers::ModBlockEntityFields};
 
-/// A mod block entity's type and public fields supplied to a screen's drawing Part.
-/// This is not a live entity: internal cache and revision identities never cross the API.
-/// With a scene clock and a native scene ticker registered for this type, these values
-/// seed the ticking copy. Changes to the inputs or a clock rewind reset that copy.
+/// A block entity's type and public fields supplied to a screen scene.
+/// A `minecraft:` type uses the client's built-in block entity renderer; another namespace
+/// uses the native mod block entity callback. This is not a live entity: internal cache and
+/// revision identities never cross the API. With a scene clock and a native scene ticker
+/// registered for the type, these values seed the ticking copy. Changes to the inputs or a
+/// clock rewind reset that copy.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[derive(horizon_mod_api_macros::Wire)]
@@ -34,14 +36,34 @@ pub struct SceneBlock {
     /// Owned block state, including properties, whose baked model is drawn.
     /// An invalid or unavailable state refuses the entire scene before drawing.
     pub state: BlockState,
-    /// Optional owned block entity drawing data.
+    /// Optional owned block entity drawing data. Vanilla identifiers use the built-in renderer;
+    /// other identifiers use the type's native mod callback. Of two vanilla block entities at
+    /// one position, both are drawn with the last one's data.
     pub entity: Option<SceneBlockEntity>,
+    /// The sky and block light levels (0 to 15) the block is drawn under: its colours
+    /// times this frame's lightmap at those levels, as the world's terrain and built-in block
+    /// entities are lit (time of day, night vision, a torch's flicker). None draws it full bright.
+    #[wire(since = 2, absent = None)]
+    pub light: Option<[u8; 2]>,
 }
 
 impl SceneBlock {
-    /// Describe one scene-local block and optional entity.
+    /// Describe one scene-local block and optional entity, drawn full bright.
     pub fn new(pos: [i32; 3], state: BlockState, entity: Option<SceneBlockEntity>) -> Self {
-        Self { pos, state, entity }
+        Self {
+            pos,
+            state,
+            entity,
+            light: None,
+        }
+    }
+
+    /// The same block drawn under sky light `sky` and block light `block`, each
+    /// 0 to 15 (higher levels count as 15): a scene of the world's blocks lit as
+    /// they are there, from the client level's `level_brightness`.
+    pub fn with_light(mut self, sky: u8, block: u8) -> Self {
+        self.light = Some([sky.min(15), block.min(15)]);
+        self
     }
 }
 
@@ -367,9 +389,11 @@ pub enum SceneError {
     /// Not a client's drawing (a server, or no game window).
     Unavailable,
     /// The view or box is not finite, its scale isn't above 0, or the scene seen through
-    /// it would not stay in finite GUI coordinates.
+    /// it would not stay in finite GUI coordinates. Also a scene with `minecraft:` block
+    /// entities that is 384 blocks or more wide or tall.
     BadView,
-    /// More than [`SCENE_MAX_BLOCKS`] blocks.
+    /// More than [`SCENE_MAX_BLOCKS`] blocks, or `minecraft:` block entities with more to
+    /// draw than a screen can hold (thousands of signs full of glowing text).
     TooManyBlocks,
     /// More than [`SCENE_MAX_ENTITIES`] entities.
     TooManyEntities,

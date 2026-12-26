@@ -23,6 +23,21 @@ pub mod entry;
 #[global_allocator]
 static ALLOCATOR: horizon_threads::GameAllocator = horizon_threads::GAME_ALLOCATOR;
 pub mod game;
+/// The deterministic commands microbenchmark harness, for its example only:
+/// not part of the shipped game or the mod surface.
+#[cfg(feature = "commands-bench")]
+#[doc(hidden)]
+pub use game::commands_bench;
+/// The deterministic mob-tick microbenchmark harness, for its example only:
+/// not part of the shipped game or the mod surface.
+#[cfg(feature = "mob-tick-bench")]
+#[doc(hidden)]
+pub use game::mob_tick_bench;
+/// The deterministic structure-reach microbenchmark harness, for its
+/// example only: not part of the shipped game or the mod surface.
+#[cfg(feature = "structures-reach-bench")]
+#[doc(hidden)]
+pub use game::structures_bench;
 pub mod orb_limits;
 pub mod server_impulse;
 
@@ -64,6 +79,30 @@ use android::backend;
 mod proxy {
     pub fn agent(builder: ureq::AgentBuilder, _url: &str) -> ureq::AgentBuilder {
         builder
+    }
+    pub fn for_url(_url: &str) -> Option<ureq::Proxy> {
+        None
+    }
+    pub fn tls_config(builder: ureq::AgentBuilder) -> ureq::AgentBuilder {
+        builder
+    }
+}
+
+/// The desktop launcher's redacted log: Android logs directly to logcat.
+#[cfg(target_os = "android")]
+mod launcher_log {
+    pub fn learn(_accounts: &crate::account::Accounts) {}
+}
+
+/// The download artifact descriptor shared with `launcher/src/sources.rs` and `mojang.rs`.
+#[cfg(target_os = "android")]
+mod downloads {
+    #[derive(Clone, Debug)]
+    pub struct Artifact {
+        pub url: String,
+        pub path: std::path::PathBuf,
+        pub sha1: String,
+        pub size: Option<u64>,
     }
 }
 

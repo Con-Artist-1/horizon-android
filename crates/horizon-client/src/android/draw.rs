@@ -417,7 +417,7 @@ impl Renderer {
             .formats
             .iter()
             .copied()
-            .find(|f| !f.is_srgb())
+            .find(|f| !f.has_srgb_suffix())
             .unwrap_or(caps.formats[0]);
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -444,6 +444,7 @@ impl Renderer {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let screen = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("launcher screen"),
@@ -555,7 +556,7 @@ impl Renderer {
             screen,
             atlas,
             glyphs: Glyphs::new(),
-            srgb: format.is_srgb(),
+            srgb: format.has_srgb_suffix(),
             scale,
         })
     }

@@ -13,8 +13,8 @@
 //! symbolic link on the path, at most `CONFIG_FILE_MAX` bytes.
 use super::Game;
 use super::native_config_files::{read_config, write_config};
-use mod_api::{ConfigFileError, ConfigPath};
 pub use mod_api::game::ConfigFile;
+use mod_api::{ConfigFileError, ConfigPath};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -289,6 +289,7 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn config_permissions_and_once_per_side_survive_two_worlds() {
+        use mod_api::__private::contain_phase_refusals;
         use mod_api::{Hooks, Host, HostSide, HostTransaction, ModEntry};
         use std::sync::{Arc, Mutex};
         struct Probe(Arc<Mutex<Vec<(bool, mod_api::ConfigKind)>>>);
@@ -319,16 +320,14 @@ mod tests {
                     HostSide::Client(host) => &**host,
                 };
                 let _ = read.setting("phase_probe", "unused");
-                let refused =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read.entity(1)))
-                        .unwrap_err();
-                assert!(refused.downcast_ref::<String>().unwrap().contains("Config"));
+                let refused = contain_phase_refusals(|| read.entity(1)).unwrap_err();
+                assert_eq!(refused.phase, mod_api::__private::ModPhase::Config);
                 if let HostSide::Server(host) = &mut host {
-                    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let refused = contain_phase_refusals(|| {
                         let _: Result<(), ()> = host.transaction(|_, _| Ok(()));
-                    }))
+                    })
                     .unwrap_err();
-                    assert!(refused.downcast_ref::<String>().unwrap().contains("Config"));
+                    assert_eq!(refused.phase, mod_api::__private::ModPhase::Config);
                 }
                 self.0.lock().unwrap().push((true, event.config.kind));
             }
@@ -480,8 +479,7 @@ mod tests {
         fs::create_dir_all(root.0.join("elsewhere/gt")).unwrap();
         fs::write(root.0.join("elsewhere/gt/ores.toml"), "veins = 9\n").unwrap();
         fs::create_dir_all(&linked).unwrap();
-        std::os::unix::fs::symlink(root.0.join("elsewhere"), linked.join("serverconfig"))
-            .unwrap();
+        std::os::unix::fs::symlink(root.0.join("elsewhere"), linked.join("serverconfig")).unwrap();
         // B's `serverconfig/gt` is a file, so it holds no `gt/ores.toml`.
         fs::create_dir_all(blocked.join("serverconfig")).unwrap();
         fs::write(blocked.join("serverconfig/gt"), "").unwrap();
@@ -531,8 +529,7 @@ mod tests {
         let config = root.0.join("config");
         fs::create_dir_all(config.join("gt")).unwrap();
         fs::write(root.0.join("secret.txt"), "outside config/").unwrap();
-        std::os::unix::fs::symlink(root.0.join("secret.txt"), config.join("gt/link.toml"))
-            .unwrap();
+        std::os::unix::fs::symlink(root.0.join("secret.txt"), config.join("gt/link.toml")).unwrap();
         let mut configs = NativeConfigs::default();
         let loaded = configs.load(
             vec![
